@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>نُقطة</title>
+<link rel="stylesheet" href="nq.css">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: transparent; overflow: hidden; user-select: none; height: 100%; }
+  body { font-family: "Segoe UI Variable Display", "Segoe UI", Tahoma, sans-serif; color: var(--fg); --fg: #fff; --muted: rgba(255,255,255,.62); --chip: rgba(255,255,255,.08); --chip-h: rgba(255,255,255,.16); }
+  body.light { --fg: #111; --muted: rgba(0,0,0,.58); --chip: rgba(0,0,0,.06); --chip-h: rgba(0,0,0,.12); }
+  #root { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
+  body.anchor-left #root { align-items: flex-end; }
+  #bar { width: max-content; height: var(--tbh, 48px); display: flex; align-items: center; gap: 7px; padding: 0 7px; border-radius: 7px; transition: background .2s; cursor: default; }
+  #bar:hover { background: var(--chip); }
+  .char { width: 22px; height: 22px; flex: none; }
+  .char .nq { animation: none; }
+  .txt { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+  .timer { font-family: "Bahnschrift", "Segoe UI Variable Display", sans-serif; font-variant-numeric: tabular-nums; font-size: 13.5px; font-weight: 600; direction: ltr; text-align: right; letter-spacing: .3px; }
+  .task { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+  .idle .timer { opacity: .55; }
+  .paused .timer { opacity: .5; }
+  .btns { display: none; gap: 2px; }
+  #bar:hover .btns { display: flex; }
+  .b { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; border: 0; background: transparent; color: var(--fg); cursor: pointer; }
+  .b:hover { background: var(--chip-h); }
+  .b svg { width: 11px; height: 11px; fill: currentColor; }
+  .bubble { max-width: 250px; margin: 0 4px 6px; padding: 8px 11px; border-radius: 12px; background: #8B9CFF; color: #10111a; font-size: 12.5px; line-height: 1.5; font-weight: 500; box-shadow: 0 8px 20px -8px rgba(0,0,0,.5); animation: pop .35s cubic-bezier(.3,1.5,.5,1); }
+  .bubble[hidden] { display: none; }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<div id="root">
+  <div class="bubble" id="bubble" hidden></div>
+  <div id="bar">
+    <div class="char" id="char" title="رجوع للنافذة العائمة"></div>
+    <div class="txt" id="txt" title="اضغط للإيقاف المؤقت / الاستئناف">
+      <span class="timer" id="timer">--:--</span>
+      <span class="task" id="task"></span>
+    </div>
+    <div class="btns">
+      <button class="b" id="bPause" title="إيقاف مؤقت / استئناف"><svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.4"/><rect x="13.5" y="5" width="4" height="14" rx="1.4"/></svg></button>
+      <button class="b" id="bUp" title="إظهار النافذة العائمة"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+"use strict";
+lockdown();
+const $ = s => document.querySelector(s);
+let nq, geo = null, bubbleT = null, barW = 0, dragging = null;
+const BUBBLE_H = 74;
+
+async function init() {
+  await Store.load();
+  nq = new Nuqta("#char", { style: Store.settings.cStyle, noClick: true });
+  EyeTracker.start();
+  apply();
+  render();
+  await placeBar(false);
+  await invoke("reveal");
+  setInterval(tick, 1000);
+  listen("changed", async () => { await Store.load(); render(); placeBar(false); });
+  listen("settings", e => { Store.settings = withDefaults(e.payload); DIGITS = Store.settings.digits; apply(); render(); placeBar(false); });
+  listen("nuqta-event", e => onEvent(e.payload));
+}
+
+function apply() {
+  const s = Store.settings;
+  const light = s.tbTheme === "light" || (s.tbTheme === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+  document.body.classList.toggle("light", light);
+  document.body.classList.toggle("anchor-left", s.tbAnchor === "left");
+  $(".char").style.display = s.tbShowChar ? "" : "none";
+  nq && nq.setStyle(s.cStyle);
+  $("#bubble").style.background = s.wAccent;
+}
+
+function render() {
+  const a = Store.active();
+  $("#bar").classList.toggle("paused", !!(a && a.paused_at));
+  $("#bar").classList.toggle("idle", !a);
+  $("#task").textContent = a ? a.task : "بدون مهمة";
+  $("#task").style.display = Store.settings.tbShowTask ? "" : "none";
+  $("#bPause").style.display = a ? "" : "none";
+  nq.setBase(a ? (a.paused_at ? "sleepy" : "idle") : "idle");
+  tick();
+}
+function tick() {
+  const a = Store.active();
+  $("#timer").textContent = fmtClock(a ? Store.elapsed() : 0, false);
+}
+
+/** Sit on top of the Windows taskbar (bottom of the monitor). */
+async function placeBar(withBubble) {
+  const g = await invoke("get_geom");
+  const m = g.monitor; if (!m) return;
+  const wa = m.work || m;
+  let tbh = (m.y + m.h) - (wa.y + wa.h);           // taskbar height when docked at bottom
+  const docked = tbh >= 24 && tbh <= 140;
+  if (!docked) tbh = 48;
+  document.body.style.setProperty("--tbh", tbh + "px");
+  barW = Math.ceil($("#bar").scrollWidth) + 2;
+  const w = Math.max(barW, withBubble ? 260 : 0);
+  const h = tbh + (withBubble ? BUBBLE_H : 0);
+  const s = Store.settings;
+  const x = s.tbAnchor === "left" ? m.x + s.tbOffset : m.x + m.w - s.tbOffset - w;
+  const y = (docked ? m.y + m.h : wa.y + wa.h - 4) - h;
+  geo = { m, w, h, tbh };
+  await invoke("set_geom", { x: Math.round(x), y: Math.round(y), w, h });
+}
+
+function onEvent(ev) {
+  const t = ev.task || Store.active()?.task || "";
+  const msg = {
+    started: () => line("started", { t }), stopped: () => line("stopped", { t, d: fmtDur(ev.ms) }),
+    break: () => line("break", { m: fmtDur(ev.minutes * 60000) }), goal: () => line("goal"),
+    idle: () => line("idle"), back: () => line("back", { t }),
+  }[ev.kind];
+  nq.react(ev.kind === "break" ? "break" : ev.kind);
+  if (msg) showBubble(msg(), ev.kind === "break" || ev.kind === "back" ? 15000 : 6000);
+}
+async function showBubble(text, ms) {
+  $("#bubble").textContent = text;
+  $("#bubble").hidden = false;
+  await placeBar(true);
+  clearTimeout(bubbleT);
+  bubbleT = setTimeout(async () => { $("#bubble").hidden = true; await placeBar(false); }, ms);
+}
+$("#bubble").onclick = async () => { $("#bubble").hidden = true; await placeBar(false); };
+
+/* click the character → back to the floating widget; click the time → pause; drag → move along the taskbar */
+$("#bar").addEventListener("mousedown", e => {
+  if (e.button !== 0 || e.target.closest(".b")) return;
+  dragging = { sx: e.screenX, off: Store.settings.tbOffset, moved: false, target: e.target };
+});
+window.addEventListener("mousemove", async e => {
+  if (!dragging) return;
+  const dx = e.screenX - dragging.sx;
+  if (!dragging.moved && Math.abs(dx) < 5) return;
+  dragging.moved = true;
+  const off = Math.max(0, dragging.off + (Store.settings.tbAnchor === "left" ? dx : -dx));
+  Store.settings.tbOffset = Math.round(off);
+  placeBar(!$("#bubble").hidden);
+});
+window.addEventListener("mouseup", async () => {
+  if (!dragging) return;
+  const d = dragging; dragging = null;
+  if (d.moved) { await Store.saveSettings({ tbOffset: Store.settings.tbOffset }); return; }
+  if (d.target.closest(".char")) { nq.react("poke"); invoke("set_taskbar_mode", { on: false }); }
+  else if (Store.active()) invoke("toggle_pause");
+  else invoke("set_taskbar_mode", { on: false });
+});
+$("#bPause").onclick = () => invoke("toggle_pause");
+document.addEventListener("contextmenu", e => { e.preventDefault(); invoke("context_menu"); });
+$("#bUp").onclick = () => invoke("set_taskbar_mode", { on: false });
+
+init();
+</script>
+</body>
+</html>

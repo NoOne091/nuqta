@@ -1,0 +1,68 @@
+/* ---------- the character ---------- */
+/* Breathing animates the <svg> element itself: a compositor-only transform, so the
+   character never re-rasterises per frame (cheap on CPU/GPU even with several windows). */
+.nq { width: 100%; height: 100%; overflow: visible; display: block; cursor: pointer;
+  animation: nq-breathe 4.2s ease-in-out infinite; transform-origin: 50% 90%; will-change: transform; }
+.nq .s1 { stop-color: var(--s1); }
+.nq .s2 { stop-color: var(--s2); }
+.nq-shadow { fill: #000; opacity: .16; }
+.nq-body { transform-origin: 50px 88px; }
+.nq-face { transition: transform .18s ease-out; }
+.nq-look { transition: transform .14s ease-out; }
+.nq-blush { opacity: var(--blush); transition: opacity .3s; }
+.nq-shine { opacity: .55; pointer-events: none; }
+.nq[data-style="luxury"] .nq-shine, .nq[data-style="midnight"] .nq-shine { opacity: .16; }
+.nq[data-style="glass"] .nq-skin { stroke: #ffffff70; stroke-width: .6; }
+
+.nq .e-iris { fill: var(--eye); }
+.nq .e-hl { fill: var(--hl); }
+.nq .e-hl2 { opacity: .8; }
+.nq[data-style="luxury"] .e-open, .nq[data-style="midnight"] .e-open { filter: drop-shadow(0 0 2.4px var(--glow)); }
+.nq[data-style="luxury"] .e-iris { rx: 4.6px; ry: 7.2px; }
+.nq[data-style="luxury"] .e-hl2 { display: none; }
+.nq .e-happy, .nq .e-closed, .nq .e-x { fill: none; stroke: var(--eye); stroke-width: 2.6; stroke-linecap: round; }
+.nq .e-heart { fill: #FF4F7B; }
+.nq .e-star { fill: #FFC93C; stroke: #E39B00; stroke-width: .6; stroke-linejoin: round; }
+.nq .e-open { transform-box: fill-box; transform-origin: center; transition: transform .09s ease-in; }
+.nq .e-happy, .nq .e-closed, .nq .e-heart, .nq .e-star, .nq .e-x { display: none; }
+
+.nq.blink .e-open { transform: scaleY(.08); }
+.nq.face-focus .e-open { transform: scaleY(.62); }
+.nq.face-surprised .e-open { transform: scale(1.28); }
+.nq.face-sad .e-open { transform: scaleY(.72) translateY(2px); }
+.nq.face-sad .nq-eye.l .nq-look { rotate: 14deg; }
+.nq.face-sad .nq-eye.r .nq-look { rotate: -14deg; }
+
+.nq.face-happy .e-open, .nq.face-wink .nq-eye.r .e-open,
+.nq.face-closed .e-open, .nq.face-sleepy .e-open,
+.nq.face-love .e-open, .nq.face-star .e-open, .nq.face-dizzy .e-open { display: none; }
+.nq.face-happy .e-happy, .nq.face-wink .nq-eye.r .e-happy { display: block; }
+.nq.face-closed .e-closed, .nq.face-sleepy .e-closed { display: block; }
+.nq.face-love .e-heart { display: block; animation: nq-pulse .6s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+.nq.face-star .e-star { display: block; animation: nq-spin 1.6s linear infinite; transform-box: fill-box; transform-origin: center; }
+.nq.face-dizzy .e-x { display: block; }
+.nq.face-sleepy { animation-duration: 6s; }
+.nq.face-love .nq-blush, .nq.face-happy .nq-blush { opacity: calc(var(--blush) * 1.5 + .05); }
+
+.nq-body.bounce { animation: nq-bounce .7s cubic-bezier(.3,1.6,.5,1); }
+.nq-body.jump { animation: nq-jump .8s cubic-bezier(.3,1.4,.5,1); }
+.nq-body.squish { animation: nq-squish .45s ease; }
+.nq-body.wiggle { animation: nq-wiggle .8s ease-in-out; }
+
+.nq-p { font-size: 9px; text-anchor: middle; dominant-baseline: middle; fill: #FFD36E;
+  animation: nq-fly 1.2s cubic-bezier(.2,.8,.3,1) forwards; opacity: 0; pointer-events: none; }
+.nq-p-heart { fill: #FF5C8A; }
+.nq-p-star { fill: #FFC93C; }
+.nq-p-zz { fill: #A9B4FF; font-weight: 700; }
+.nq-p-spark { fill: #FFE28A; }
+
+@keyframes nq-breathe { 0%,100% { transform: translateY(0) scale(1, 1); } 50% { transform: translateY(-1.5%) scale(1.012, .992); } }
+@keyframes nq-bounce { 0% { transform: scale(1,1); } 30% { transform: scale(1.12,.88); } 60% { transform: scale(.94,1.08) translateY(-6px); } 100% { transform: scale(1,1); } }
+@keyframes nq-jump { 0% { transform: none; } 25% { transform: scale(1.1,.9); } 55% { transform: translateY(-16px) scale(.95,1.06); } 80% { transform: scale(1.06,.95); } 100% { transform: none; } }
+@keyframes nq-squish { 0% { transform: none; } 40% { transform: scale(1.14,.84); } 100% { transform: none; } }
+@keyframes nq-wiggle { 0%,100% { transform: rotate(0); } 20% { transform: rotate(-10deg); } 40% { transform: rotate(8deg); } 60% { transform: rotate(-6deg); } 80% { transform: rotate(4deg); } }
+@keyframes nq-pulse { to { transform: scale(1.18); } }
+@keyframes nq-spin { to { transform: rotate(360deg); } }
+@keyframes nq-fly { 0% { opacity: 0; transform: translate(0,0) scale(.4); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.2); } }
+@media (prefers-reduced-motion: reduce) { .nq { animation: none; } }
+.nq.still { animation: none; }
