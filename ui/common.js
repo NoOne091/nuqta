@@ -50,7 +50,8 @@ const DEFAULTS = {
   qFontScale: 1,
   // taskbar mini
   tbAnchor: "right",     // left | right
-  tbOffset: 300,
+  tbMargin: 10,          // distance from the screen edge
+  tbOpacity: .78,
   tbShowTask: true,
   tbShowChar: true,
   tbTheme: "auto",       // auto | dark | light

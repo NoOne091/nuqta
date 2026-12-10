@@ -76,7 +76,7 @@ fn ensure_window(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
             .focused(false),
         "taskbar" => {
             WebviewWindowBuilder::new(app, "taskbar", WebviewUrl::App("taskbar.html".into()))
-                .title("نُقطة — شريط المهام")
+                .title("نُقطة — العدّاد المصغّر")
                 .inner_size(220.0, 48.0)
                 .transparent(true)
                 .decorations(false)
@@ -103,9 +103,22 @@ fn ensure_window(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
     b.visible(false).build()
 }
 
-/// Show a window. If it does not exist yet it is created hidden and shows itself
+/// Show a window, creating it if needed. A new one is created hidden and shows itself
 /// (via `reveal`) once its page has laid out — no white flash, no half-drawn frame.
-fn show(app: &AppHandle, label: &str) {
+///
+/// Always runs on its own thread: building a WebView from a command, menu or tray handler
+/// (all of which run on the event loop) deadlocks on Windows, because the build waits for
+/// the very event loop that is busy running the handler.
+fn show(app: &AppHandle, label: &'static str) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _guard = lock_windows();
+        show_blocking(&app, label);
+    });
+}
+
+/// Must be called off the event loop, with `lock_windows` held.
+fn show_blocking(app: &AppHandle, label: &str) {
     if let Some(w) = app.get_webview_window(label) {
         let _ = w.show();
         let _ = w.unminimize();
@@ -118,6 +131,13 @@ fn show(app: &AppHandle, label: &str) {
     let _ = ensure_window(app, label);
 }
 
+/// Serialises window creation/destruction so rapid clicks cannot build the same window twice.
+/// Only ever taken on worker threads, never on the event loop.
+fn lock_windows() -> std::sync::MutexGuard<'static, ()> {
+    static WINDOWS: Mutex<()> = Mutex::new(());
+    WINDOWS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Windows that are not on screen are destroyed rather than hidden: every live
 /// WebView costs a renderer process (tens of MB), so only what you see stays alive.
 fn destroy(app: &AppHandle, label: &str) {
@@ -126,14 +146,18 @@ fn destroy(app: &AppHandle, label: &str) {
     }
 }
 
-fn apply_taskbar_mode(app: &AppHandle, on: bool) {
-    if on {
-        destroy(app, "widget");
-        show(app, "taskbar");
-    } else {
-        destroy(app, "taskbar");
-        show(app, "widget");
-    }
+/// Bring the windows in line with the saved mode: the mini timer or the floating window.
+fn apply_taskbar_mode(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _guard = lock_windows();
+        // read the mode only now: the last click wins
+        let on = app.state::<AppState>().store.lock().unwrap().data.ui.taskbar_mode;
+        let (next, prev) = if on { ("taskbar", "widget") } else { ("widget", "taskbar") };
+        // build the new window first, so there is never a moment with nothing on screen
+        show_blocking(&app, next);
+        destroy(&app, prev);
+    });
 }
 
 // ---------------------------------------------------------------- commands
@@ -437,7 +461,12 @@ fn open_path(st: State<AppState>, what: String) {
 
 #[tauri::command]
 fn show_window(app: AppHandle, label: String, page: Option<String>) {
-    show(&app, &label);
+    let target = match label.as_str() {
+        "main" => "main",
+        "welcome" => "welcome",
+        _ => return,
+    };
+    show(&app, target);
     if let Some(p) = page {
         let _ = app.emit_to(label.as_str(), "navigate", p);
     }
@@ -524,7 +553,7 @@ fn get_geom(window: WebviewWindow) -> Value {
 }
 
 /// Right-click menu for the floating / taskbar windows.
-#[tauri::command]
+#[tauri::command(async)] // a popup menu blocks; keep it off the IPC handler
 fn context_menu(app: AppHandle, window: WebviewWindow, st: State<AppState>) -> Res<()> {
     let (active, paused, taskbar_mode) = {
         let s = st.store.lock().unwrap();
@@ -545,7 +574,7 @@ fn context_menu(app: AppHandle, window: WebviewWindow, st: State<AppState>) -> R
             &m("stop", "■ إنهاء وحفظ الجلسة", active).map_err(e)?,
             &PredefinedMenuItem::separator(&app).map_err(e)?,
             &m("layout", "تبديل نمط العرض", !taskbar_mode).map_err(e)?,
-            &m("taskbar", if taskbar_mode { "⬆ إرجاعها للشاشة" } else { "⬇ إنزالها لشريط المهام" }, true).map_err(e)?,
+            &m("taskbar", if taskbar_mode { "⬆ إرجاعها للشاشة" } else { "⬇ تصغيرها فوق الساعة" }, true).map_err(e)?,
             &m("hidewidget", "إخفاء (تبقى في أيقونة الساعة)", true).map_err(e)?,
             &PredefinedMenuItem::separator(&app).map_err(e)?,
             &m("quit", "إغلاق البرنامج", true).map_err(e)?,
@@ -562,7 +591,7 @@ fn set_taskbar_mode(app: AppHandle, st: State<AppState>, on: bool) {
         s.data.ui.taskbar_mode = on;
         s.save();
     }
-    apply_taskbar_mode(&app, on);
+    apply_taskbar_mode(&app);
     changed(&app);
 }
 
@@ -609,7 +638,7 @@ fn quit(app: AppHandle, st: State<AppState>) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let dash = MenuItem::with_id(app, "dash", "لوحة الإحصائيات", true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "widget", "إظهار / إخفاء النافذة العائمة", true, None::<&str>)?;
-    let taskbar = MenuItem::with_id(app, "taskbar", "تبديل وضع شريط المهام", true, None::<&str>)?;
+    let taskbar = MenuItem::with_id(app, "taskbar", "تبديل العدّاد المصغّر", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", "إيقاف مؤقت / استئناف", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop", "إنهاء الجلسة", true, None::<&str>)?;
     let unlock = MenuItem::with_id(app, "unlock", "إلغاء تمرير النقرات", true, None::<&str>)?;
@@ -649,11 +678,7 @@ fn handle_menu(app: &AppHandle, id: &str) {
             }
         }
         "hidewidget" => {
-            if taskbar_on {
-                destroy(app, "taskbar");
-            } else {
-                destroy(app, "widget");
-            }
+            destroy(app, if taskbar_on { "taskbar" } else { "widget" });
         }
         "taskbar" => set_taskbar_mode(app.clone(), st, !taskbar_on),
         "layout" => {

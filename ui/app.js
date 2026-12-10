@@ -698,7 +698,7 @@ async function renderWidget() {
   const tb = Store.data.ui.taskbar_mode;
   el.innerHTML = `
   <div class="ph-row"><div><h1 class="ph">النافذة العائمة والشخصية</h1><div class="ph-sub">كل تغيير يظهر مباشرة على النافذة العائمة. اسحبها من أي مكان فارغ لتحريكها.</div></div>
-    <div style="display:flex;gap:8px"><button class="btn" id="tbBtn">${tb ? "⬆ إرجاعها للشاشة" : "⬇ إنزالها لشريط المهام"}</button><button class="btn" id="showW">إظهار النافذة</button></div></div>
+    <div style="display:flex;gap:8px"><button class="btn" id="tbBtn">${tb ? "⬆ إرجاعها للشاشة" : "⬇ تصغيرها فوق الساعة"}</button><button class="btn" id="showW">إظهار النافذة</button></div></div>
 
   <div class="card"><h3>نمط العرض <small>أو اضغط بزر الفأرة الأيمن على النافذة ← «تبديل نمط العرض»</small></h3>
     <div class="seg" id="presets">${Object.entries(W_PRESETS).map(([k, p]) => `<button data-v="${k}" class="${presetOf(s) === k ? "on" : ""}">${p.label}</button>`).join("")}${presetOf(s) === "custom" ? '<button class="on" disabled>مخصّص</button>' : ""}</div>
@@ -753,9 +753,10 @@ async function renderWidget() {
       ${F("الخدود الوردية", "", tog("cBlush"))}
     </div></div>
 
-  <div class="card mt"><h3>وضع شريط المهام <small>يظهر العدّاد والشخصية داخل شريط مهام ويندوز</small></h3>
+  <div class="card mt"><h3>العدّاد المصغّر <small>يظهر في زاوية الشاشة فوق الساعة</small></h3>
     ${F("الجهة", "", seg("tbAnchor", [["right", "يمين"], ["left", "يسار"]]))}
-    ${F("المسافة من الطرف", "أو اسحبها أفقياً مباشرة على الشريط", rng("tbOffset", 0, 1600, 4, "px"))}
+    ${F("المسافة من الطرف", "أو اسحب العدّاد أفقياً", rng("tbMargin", 0, 1600, 2, "px"))}
+    ${F("الشفافية", "تزداد وضوحاً عند مرور الماوس", rng("tbOpacity", .2, 1, .02, "pct"))}
     ${F("اسم المهمة", "", tog("tbShowTask"))}
     ${F("الشخصية", "", tog("tbShowChar"))}
     ${F("لون النص", "", seg("tbTheme", [["auto", "تلقائي"], ["dark", "فاتح على داكن"], ["light", "داكن على فاتح"]]))}
